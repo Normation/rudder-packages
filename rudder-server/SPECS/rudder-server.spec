@@ -110,16 +110,13 @@ Requires: perl-Digest-SHA libtool-ltdl
 BuildRequires: openssl-devel libtool-ltdl-devel git
 %endif
 
-%if 0%{?rhel} && 0%{?rhel} <= 9
-Requires: jre-17-headless
-%endif
-%if 0%{?rhel} && 0%{?rhel} == 10
-Requires: java-21-openjdk-headless
+%if 0%{?rhel}
+Requires: java-25-openjdk-headless
 %endif
 
 ## AL2023 (also matched with fedora)
 %if 0%{?amzn2023}
-Requires: java-21-amazon-corretto-headless
+Requires: java-25-amazon-corretto-headless
 %endif
 
 ## SLES
@@ -130,7 +127,7 @@ BuildRequires: libopenssl-devel git-core
 %endif
 
 %if 0%{?suse_version}
-Requires: (java-17-openjdk-headless or java-21-openjdk-headless)
+Requires: java-25-openjdk-headless
 %endif
 
 ## Python 3
