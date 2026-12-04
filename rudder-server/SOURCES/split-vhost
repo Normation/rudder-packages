@@ -169,6 +169,7 @@ USER_PORT=${USER_PORT:-443}
 if [ "${STRICT_LISTEN}" = "yes" ]
 then
   sed -i '/# Listen <PORT>/aListen '${AGENT_HOST}:${AGENT_PORT} "${APACHE_CONF}"
+  sed -i '/# Listen <PORT>/aListen '127.0.0.1:${AGENT_PORT} "${APACHE_CONF}"
   sed -i '/# Listen <PORT>/aListen '${USER_HOST}:${USER_PORT} "${APACHE_CONF}"
 else
   if [ "${AGENT_PORT}" != "443" ]; then
@@ -181,7 +182,8 @@ fi
 
 # Edit Virtualhost directives
 if [ "${AGENT_HOST_IS_IP}" = "yes" ]; then
-  AGENT_IP="${AGENT_HOST}"
+  # the server's own agent uses 127.0.0.1 as policy server, it must reach the agent vhost
+  AGENT_IP="${AGENT_HOST}:${AGENT_PORT} 127.0.0.1"
   sed -i 's/.*\(ServerName <AGENT_HOST>\)/#\1/' "${APACHE_CONF}"
 else
   AGENT_IP="*"
@@ -192,7 +194,7 @@ if [ "${USER_HOST_IS_IP}" = "yes" ]; then
 else
   USER_IP="*"
 fi
-sed -i '/#AGENT_VHOST/,/#USER_VHOST/s/<VirtualHost .*>/<VirtualHost '${AGENT_IP}:${AGENT_PORT}'>/' "${APACHE_CONF}"
+sed -i "/#AGENT_VHOST/,/#USER_VHOST/s/<VirtualHost .*>/<VirtualHost ${AGENT_IP}:${AGENT_PORT}>/" "${APACHE_CONF}"
 sed -i '/#USER_VHOST/,$s/<VirtualHost .*>/<VirtualHost '${USER_IP}:${USER_PORT}'>/' "${APACHE_CONF}"
 
 # Generic variable replacement
