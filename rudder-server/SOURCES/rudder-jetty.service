@@ -9,6 +9,7 @@ PartOf=rudder-server.service
 [Service]
 User=rudder-webapp
 Group=rudder
+CacheDirectory=rudder-jetty
 Type=forking
 UMask=0007
 LimitNOFILE=64000
