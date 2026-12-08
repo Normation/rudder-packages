@@ -8,6 +8,6 @@
 
 	<Set name="extraClasspath"></Set>
 
-	<Set name="tempDirectory">/tmp/webapp</Set>
+	<Set name="tempDirectory">/var/cache/rudder-jetty/webapp</Set>
 
 </Configure>
