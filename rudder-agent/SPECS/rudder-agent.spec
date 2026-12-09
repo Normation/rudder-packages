@@ -28,6 +28,9 @@
 %define bindir               /usr/bin
 
 # Defaults
+# OpenSSL >= 3.5 is required: it is embedded (with libcurl, to avoid linking two
+# different libssl in the same process) when the distribution's base repository
+# does not provide it.
 %define with_lmdb true
 %define with_openssl false
 %define with_pcre2 false
@@ -66,7 +69,8 @@
 %define with_pcre2 true
 %endif
 %if 0%{?rhel} && 0%{?rhel} <= 9
-# need updated curl for RHEL 9
+# need updated curl for RHEL 9, and OpenSSL >= 3.5
+# RHEL 10 ships OpenSSL 3.5 since 10.1, AL2023 since 2026 releases
 %define with_libcurl true
 %define with_openssl true
 %endif
@@ -85,6 +89,7 @@
 %define enable_bindgen false
 %endif
 %if 0%{?suse_version} && 0%{?suse_version} < 1600
+# SLES 16 ships OpenSSL 3.5
 %define with_jq true
 %define with_openssl true
 %define with_libcurl true
@@ -268,6 +273,8 @@ BuildRequires: libopenssl-3-devel
 %else
 BuildRequires: openssl-devel
 %endif
+# No version constraint on purpose: OpenSSL >= 3.5 is checked at runtime,
+# as RHEL 10.0 and older AL2023 releases still have 3.2
 Requires: openssl
 %endif
 
