@@ -28,10 +28,20 @@ test_shell_error()
     done
 }
 
-if [ "$1" = "--shell" ]; then
+# Python unit tests (build caching), standard library only
+test_python()
+{
+  python3 -B -m unittest discover --start-directory tests --verbose
+}
+
+if [ "$1" = "--python" ]; then
+  test_python
+  exit 0
+elif [ "$1" = "--shell" ]; then
   test_shell
   exit 0
 else
   # quick tests to be launched during merge
   test_shell_error
+  test_python
 fi

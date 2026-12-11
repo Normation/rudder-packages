@@ -166,6 +166,11 @@ rudder-agent.cron: rudder-sources
 # Build each component #
 ########################
 
+# Hash of this (generated) Makefile, i.e. of every build recipe, configure substitution and
+# dependency version, to invalidate cached builds when the way they are built changes
+# Immediate (:=) and lastword: this file, whatever other makefiles make reads (-f, MAKEFILES)
+RECIPE_SHA := $(shell openssl dgst -sha256 < $(lastword $(MAKEFILE_LIST)) | awk '{print $$2}')
+
 RUST_TARGET = rudder-sources/rudder/target/release
 # Features for system updates
 CARGO_FEATURES_SU=""
@@ -177,54 +182,51 @@ CARGO_FEATURES_SU="apt-compat"
 endif
 endif
 
+# Cache keys for the Rust binaries. These are recursive variables, expanded when the
+# recipe runs (after rudder-sources is extracted), so the key never depends on shell
+# variables surviving from one recipe line to the next.
+# Sources: workspace manifest and lockfile, toolchain, upstream build recipe and all crates
+# (every agent binary only depends on crates under policies/).
+RUST_SOURCES_SHA = $(shell cd rudder-sources/rudder && find Cargo.toml Cargo.lock rust-toolchain.toml Makefile cargo.mk policies -type f | LC_ALL=C sort | xargs openssl dgst -sha256 | openssl dgst -sha256 | awk '{print $$2}')
+RUST_CACHE_PARAMETERS = --with-env source=$(RUST_SOURCES_SHA) recipe=$(RECIPE_SHA)
+AUGEAS_MODULE_CACHE_PARAMETERS = $(RUST_CACHE_PARAMETERS) augeas=$(augeas_SHA256) augeas_patches=$(AUGEAS_PATCHES_SHA)
+
 @UNLESS_augeas@AUGEAS_DO=true
 build-agent: @augeas_DEP@ rudder-sources
 ifneq (false,$(USE_RUST))
-	# The deps versions are in the Cargo.lock in the repo root
-	DEPS_SOURCE_SHA=$$(ls -1 rudder-sources/rudder/Cargo.* | sort | xargs openssl dgst -sha256 | openssl dgst -sha256 | awk '{print $$2}') ;\
-	AGENT_SOURCE_SHA=$$(find rudder-sources/rudder/policies -type f | sort | xargs openssl dgst -sha256 | openssl dgst -sha256 | awk '{print $$2}') ;\
-	CACHE_SHA=$$(echo "$$DEPS_SOURCE_SHA $$AGENT_SOURCE_SHA" | openssl dgst -sha256 | awk '{print $$2}') ;\
-	AGENT_CACHE_PARAMETERS="--with-env name=rudder-agent-system-updates source=$${CACHE_SHA}}" ;\
-	if ! ../../build-caching get $(RUST_TARGET) $${AGENT_CACHE_PARAMETERS}; then \
-	    cd rudder-sources/rudder/ && make cargo-release BIN=rudder-module-system-updates FEATURES="${CARGO_FEATURES_SU}" || exit 1 ;\
-		cd $(CURDIR); ../../build-caching put $(RUST_TARGET)/rudder-module-system-updates $${AGENT_CACHE_PARAMETERS} || true ;\
-	fi ;\
-	AGENT_CACHE_PARAMETERS="--with-env name=rudder-agent-template source=$${CACHE_SHA}}" ;\
-	if ! ../../build-caching get $(RUST_TARGET) $${AGENT_CACHE_PARAMETERS}; then \
-	    cd rudder-sources/rudder/ && make cargo-release BIN=rudder-module-template || exit 1 ;\
-		cd $(CURDIR); ../../build-caching put $(RUST_TARGET)/rudder-module-template $${AGENT_CACHE_PARAMETERS} || true ;\
-	fi ;\
-	AGENT_CACHE_PARAMETERS="--with-env name=rudder-agent-inventory source=$${CACHE_SHA}}" ;\
-	if ! ../../build-caching get $(RUST_TARGET) $${AGENT_CACHE_PARAMETERS}; then \
-	    cd rudder-sources/rudder/ && make cargo-release BIN=rudder-module-inventory || exit 1 ;\
-		cd $(CURDIR); ../../build-caching put $(RUST_TARGET)/rudder-module-inventory $${AGENT_CACHE_PARAMETERS} || true ;\
-	fi
-	AGENT_CACHE_PARAMETERS="--with-env name=rudder-agent-commands source=$${CACHE_SHA}}" ;\
-	if ! ../../build-caching get $(RUST_TARGET) $${AGENT_CACHE_PARAMETERS}; then \
-	    cd rudder-sources/rudder/ && make cargo-release BIN=rudder-module-commands || exit 1 ;\
-		cd $(CURDIR); ../../build-caching put $(RUST_TARGET)/rudder-module-commands $${AGENT_CACHE_PARAMETERS} || true ;\
-	fi
-	AGENT_CACHE_PARAMETERS="--with-env name=rudder-agent-scheduler source=$${CACHE_SHA}}" ;\
-	if ! ../../build-caching get $(RUST_TARGET) $${AGENT_CACHE_PARAMETERS}; then \
-	    cd rudder-sources/rudder/ && make cargo-release BIN=rudder-module-scheduler || exit 1 ;\
-		cd $(CURDIR); ../../build-caching put $(RUST_TARGET)/rudder-module-scheduler $${AGENT_CACHE_PARAMETERS} || true ;\
-	fi
+	# Each module is an independent shell command: nothing is shared between them
+	../../build-caching get $(RUST_TARGET) $(RUST_CACHE_PARAMETERS) name=rudder-agent-system-updates features=$(CARGO_FEATURES_SU) || { \
+		cd rudder-sources/rudder/ && make cargo-release BIN=rudder-module-system-updates FEATURES="${CARGO_FEATURES_SU}" || exit 1 ;\
+		cd $(CURDIR) && ../../build-caching put $(RUST_TARGET)/rudder-module-system-updates $(RUST_CACHE_PARAMETERS) name=rudder-agent-system-updates features=$(CARGO_FEATURES_SU) || true ;\
+	}
+	../../build-caching get $(RUST_TARGET) $(RUST_CACHE_PARAMETERS) name=rudder-agent-template || { \
+		cd rudder-sources/rudder/ && make cargo-release BIN=rudder-module-template || exit 1 ;\
+		cd $(CURDIR) && ../../build-caching put $(RUST_TARGET)/rudder-module-template $(RUST_CACHE_PARAMETERS) name=rudder-agent-template || true ;\
+	}
+	../../build-caching get $(RUST_TARGET) $(RUST_CACHE_PARAMETERS) name=rudder-agent-inventory || { \
+		cd rudder-sources/rudder/ && make cargo-release BIN=rudder-module-inventory || exit 1 ;\
+		cd $(CURDIR) && ../../build-caching put $(RUST_TARGET)/rudder-module-inventory $(RUST_CACHE_PARAMETERS) name=rudder-agent-inventory || true ;\
+	}
+	../../build-caching get $(RUST_TARGET) $(RUST_CACHE_PARAMETERS) name=rudder-agent-commands || { \
+		cd rudder-sources/rudder/ && make cargo-release BIN=rudder-module-commands || exit 1 ;\
+		cd $(CURDIR) && ../../build-caching put $(RUST_TARGET)/rudder-module-commands $(RUST_CACHE_PARAMETERS) name=rudder-agent-commands || true ;\
+	}
+	../../build-caching get $(RUST_TARGET) $(RUST_CACHE_PARAMETERS) name=rudder-agent-scheduler || { \
+		cd rudder-sources/rudder/ && make cargo-release BIN=rudder-module-scheduler || exit 1 ;\
+		cd $(CURDIR) && ../../build-caching put $(RUST_TARGET)/rudder-module-scheduler $(RUST_CACHE_PARAMETERS) name=rudder-agent-scheduler || true ;\
+	}
 endif
 ifneq (false,$(USE_BINDGEN))
-	# The deps versions are in the Cargo.lock in the repo root
 	# pkg-config hack for augeas: the pkg-config file points to the prefix dir (/opt/rudder), but we build against DESTDIR.
 	# needed because we cannot comment inside a multiline command
-	DEPS_SOURCE_SHA=$$(ls -1 rudder-sources/rudder/Cargo.* | sort | xargs openssl dgst -sha256 | openssl dgst -sha256 | awk '{print $$2}') ;\
-	AGENT_SOURCE_SHA=$$(find rudder-sources/rudder/policies -type f | sort | xargs openssl dgst -sha256 | openssl dgst -sha256 | awk '{print $$2}') ;\
-	CACHE_SHA=$$(echo "$$DEPS_SOURCE_SHA $$AGENT_SOURCE_SHA" | openssl dgst -sha256 | awk '{print $$2}') ;\
-	AGENT_CACHE_PARAMETERS="--with-env name=rudder-agent-augeas source=$${CACHE_SHA}}" ;\
-	if ! ../../build-caching get $(RUST_TARGET) $${AGENT_CACHE_PARAMETERS} || ! ../../build-caching get $(RUST_TARGET)/raugtool $${AGENT_CACHE_PARAMETERS} ; then \
+	# Both binaries are stored in a single cache entry, restored with a single get
+	if ! ../../build-caching get $(RUST_TARGET) $(AUGEAS_MODULE_CACHE_PARAMETERS) name=rudder-agent-augeas || ! test -f $(RUST_TARGET)/rudder-module-augeas || ! test -f $(RUST_TARGET)/raugtool ; then \
 		$(AUGEAS_DO) cp $(CURDIR)/dependencies$(RUDDER_DIR)/lib/pkgconfig/augeas.pc $(CURDIR)/dependencies$(RUDDER_DIR)/lib/pkgconfig/augeas.pc.back; \
 		$(AUGEAS_DO) $(SED) -i 's|^prefix=.*|prefix=$(CURDIR)/dependencies$(RUDDER_DIR)|' $(CURDIR)/dependencies$(RUDDER_DIR)/lib/pkgconfig/augeas.pc; \
 		cd $(CURDIR)/rudder-sources/rudder/ && make LD_LIBRARY_PATH=$(CURDIR)/dependencies$(RUDDER_DIR)/lib RUSTFLAGS="$${RUSTFLAGS} -C link-args=-Wl,-rpath,$(RUDDER_DIR)/lib" PKG_CONFIG_PATH="$(CURDIR)/dependencies$(RUDDER_DIR)/lib/pkgconfig/" cargo-release BIN=rudder-module-augeas || exit 1 ;\
 		cd $(CURDIR)/rudder-sources/rudder/ && make LD_LIBRARY_PATH=$(CURDIR)/dependencies$(RUDDER_DIR)/lib RUSTFLAGS="$${RUSTFLAGS} -C link-args=-Wl,-rpath,$(RUDDER_DIR)/lib" PKG_CONFIG_PATH="$(CURDIR)/dependencies$(RUDDER_DIR)/lib/pkgconfig/" cargo-release BIN=raugtool || exit 1 ;\
 		$(AUGEAS_DO) cp $(CURDIR)/dependencies$(RUDDER_DIR)/lib/pkgconfig/augeas.pc.back $(CURDIR)/dependencies$(RUDDER_DIR)/lib/pkgconfig/augeas.pc; \
-		cd $(CURDIR); ../../build-caching put $(RUST_TARGET)/rudder-module-augeas $${AGENT_CACHE_PARAMETERS} || true; ../../build-caching put $(RUST_TARGET)/raugtool $${AGENT_CACHE_PARAMETERS} ;\
+		cd $(CURDIR) && ../../build-caching put $(RUST_TARGET)/rudder-module-augeas $(AUGEAS_MODULE_CACHE_PARAMETERS) name=rudder-agent-augeas || true; ../../build-caching put $(RUST_TARGET)/raugtool $(AUGEAS_MODULE_CACHE_PARAMETERS) name=rudder-agent-augeas || true ;\
 	fi
 endif
 	touch $@
@@ -265,6 +267,8 @@ build-pcre2: pcre2-source
 	cd pcre2-source && $(MAKE) install DESTDIR=$(CURDIR)/dependencies
 	touch $@
 
+# Patches are part of the augeas cache keys (dependencies and augeas module)
+AUGEAS_PATCHES_SHA = $(shell find patches/augeas -type f | LC_ALL=C sort | xargs openssl dgst -sha256 | openssl dgst -sha256 | awk '{print $$2}')
 build-augeas: augeas-source
 	cd augeas-source && ./configure --disable-dependency-tracking --prefix=$(RUDDER_DIR) @AUGEAS_ARGS@ CPPFLAGS="-I$(CURDIR)/dependencies$(RUDDER_DIR)/include" $(BUILD_FLAGS_EXE)
 	cd augeas-source && $(MAKE)
@@ -279,7 +283,7 @@ build-jq: jq-source
 	cd jq-source && $(MAKE) install DESTDIR=$(CURDIR)/dependencies
 	touch $@
 
-DEPS_CACHE_PARAMETERS = --with-env name=dependencies configure=$(CONFIGURE_ARGS_HASH) pcre2=${pcre2_SHA256} lmdb=$(lmdb_SHA256) openssl=$(openssl_SHA256) libcurl=$(libcurl_SHA256) augeas=$(augeas_SHA256) jq=$(jq_SHA256) @CACHE_ARGS@
+DEPS_CACHE_PARAMETERS = --with-env name=dependencies configure=$(CONFIGURE_ARGS_HASH) recipe=$(RECIPE_SHA) pcre2=${pcre2_SHA256} lmdb=$(lmdb_SHA256) openssl=$(openssl_SHA256) libcurl=$(libcurl_SHA256) augeas=$(augeas_SHA256) augeas_patches=$(AUGEAS_PATCHES_SHA) jq=$(jq_SHA256) @CACHE_ARGS@
 # Strictly speaking we don't need jq here but it's easier to include it in the cache
 CFENGINE_DEPS = $(shell set -x; ../../build-caching get dependencies/ $(DEPS_CACHE_PARAMETERS) || echo @lmdb_DEP@ @openssl_DEP@ @libcurl_DEP@ @pcre2_DEP@ @augeas_DEP@ @jq_DEP@ )
 
@@ -327,7 +331,9 @@ fusion-modules: cpanminus-source
 
 # Cache fusion and its dependencies
 FUSION_PATCHES_SHA = $(shell find patches/fusioninventory -type f | sort | xargs openssl dgst -sha256 | openssl dgst -sha256 | awk '{print $$2}')
-FUSION_CACHE_PARAMETERS = --with-env name=fusion fusion=$(fusion_SHA256) cpanminus=$(cpanminus_SHA256) patches=$(FUSION_PATCHES_SHA)
+# The CPAN mirror depends on the Rudder major version, which is not part of this file
+FUSION_MODULES_SHA = $(shell echo "$(CPAN_URL) $(FUSION_MODULES)" | openssl dgst -sha256 | awk '{print $$2}')
+FUSION_CACHE_PARAMETERS = --with-env name=fusion recipe=$(RECIPE_SHA) fusion=$(fusion_SHA256) cpanminus=$(cpanminus_SHA256) patches=$(FUSION_PATCHES_SHA) modules=$(FUSION_MODULES_SHA)
 FUSION_BUILD = $(shell set -x; ../../build-caching get fusion/ $(FUSION_CACHE_PARAMETERS) || echo build-fusion-real)
 # do not split cache for perl, this is probably not worth it
 build-fusion: $(FUSION_BUILD)
