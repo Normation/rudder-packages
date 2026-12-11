@@ -104,7 +104,12 @@ rudder-doc:
 	tar x --no-same-owner --no-same-permissions -f doc-${RUDDER_MAJOR_VERSION}.tar.gz -C rudder-doc/html --strip-components 1
 
 PATCHES_SHA = $(shell find patches/ -type f | sort | xargs sha256sum | sha256sum | awk '{print $$1}')
-CACHE_PARAMETERS := --with-env name=openldap ldap=$(OPENLDAP_SHA256) patches=$(PATCHES_SHA) release_type=$(RELEASE_TYPE) build_path=$(CURDIR)
+# Hash of this Makefile, to invalidate the cached build when the way it is built changes
+# Immediate (:=) and lastword: this file, whatever other makefiles make reads (-f, MAKEFILES)
+# Without the version to package: it is written in this file before each build, and nightly versions
+# contain a timestamp, so the caches would never be hit
+RECIPE_SHA := $(shell grep -v '^RUDDER_VERSION_TO_PACKAGE' $(lastword $(MAKEFILE_LIST)) | openssl dgst -sha256 | awk '{print $$2}')
+CACHE_PARAMETERS := --with-env name=openldap recipe=$(RECIPE_SHA) ldap=$(OPENLDAP_SHA256) patches=$(PATCHES_SHA) release_type=$(RELEASE_TYPE) build_path=$(CURDIR)
 BUILD_LDAP = $(shell ../../build-caching get openldap-source/ $(CACHE_PARAMETERS) || echo build-ldap)
 build: $(BUILD_LDAP) rudder-sources build-rudderc rudder-doc jetty rudder.war
 	# save ldap build into cache
