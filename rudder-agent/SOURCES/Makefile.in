@@ -27,28 +27,28 @@ $(error RUDDER_VERSION_TO_PACKAGE has not been set)
 endif
 
 # Original URL:  https://git.openldap.org/openldap/openldap/-/archive/LMDB_$(LMDB_RELEASE)/openldap-LMDB_$(LMDB_RELEASE).tar.gz
-lmdb_RELEASE = 0.9.35
-lmdb_SHA256 = 18b021fd589d30cc08860a9550a30ae51637117451385e9581616da751326632
+lmdb_RELEASE = 1.0.2
+lmdb_SHA256 = 17e4cb8e80874fccc1ff6f7d5fdb62f029624967d001ff40c47c0fb7a5b42d7d
 # We follow LTS releases
 # Original URL: https://www.openssl.org/source/openssl-$(OPENSSL_RELEASE).tar.gz
 openssl_RELEASE = 3.5.10
 openssl_SHA256 = 809c73022dfbda5dc7c6c6908cb838d59cbbace61c02f4e6b5cbf0b3c456ca03
 # Original URL: https://github.com/PCRE2Project/pcre2/releases/download/pcre2-${pcre2_RELEASE}/pcre2-${pcre2_RELEASE}.tar.gz
-pcre2_RELEASE = 10.47
-pcre2_SHA256 = c08ae2388ef333e8403e670ad70c0a11f1eed021fd88308d7e02f596fcd9dc16
+pcre2_RELEASE = 10.49
+pcre2_SHA256 = 929f0b20e62879252a15886b06c89f1edef61a363cbd5826fb041080a5e557ae
 # Original URL: https://curl.haxx.se/download/curl-7.58.0.tar.gz
 libcurl_RELEASE = 8.23.0
 libcurl_SHA256 = e3de77cfa6367083c776a26647fc9f633b538c06c3baa73d931a252ac8f72b49
 # Original URL: http://download.augeas.net/augeas-1.12.0.tar.gz
-augeas_RELEASE = 1.14.1
-augeas_SHA256 = 368bfdd782e4b9c7163baadd621359c82b162734864b667051ff6bcb57b9edff
+augeas_RELEASE = 1.15.0
+augeas_SHA256 = 95b2b5c4c10c964024c694d6349024e8033dcfa1aaba88884ea09394908d30ff
 # Original URL: https://github.com/stedolan/jq/releases/download/jq-1.6/jq-1.6.tar.gz
-jq_RELEASE = 1.8.1
-jq_SHA256 = 2be64e7129cecb11d5906290eba10af694fb9e3e7f9fc208a311dc33ca837eb0
+jq_RELEASE = 1.8.2
+jq_SHA256 = 71b8d6e8f5fe81f6c6d0d110e3892251f6ce76ed095abd315e26e6e1193af3af
 # We follow LTS releases
 # Original URL: https://cfengine-package-repos.s3.amazonaws.com/tarballs/cfengine-community-$(CFENGINE_RELEASE).tar.gz
-cfengine_RELEASE = 3.27.1
-cfengine_SHA256 = 878e52c4a6cc3bd28048b527a920fba86ce4cd99c5760adc42417a811efa6e6b
+cfengine_RELEASE = 3.27.3
+cfengine_SHA256 = 7a9d37549d8707e1ce5d3b4ae669260a848498ad456290a6618feb77d84dc9d7
 # Original URL: http://www.cpan.org/modules/by-module/App/App-cpanminus-1.7046.tar.gz
 cpanminus_RELEASE = 1.7046
 cpanminus_SHA256 = 3e8c9d9b44a7348f9acc917163dbfc15bd5ea72501492cea3a35b346440ff862
@@ -103,10 +103,6 @@ install: install-agent
 @pcre2_SOURCE@
 
 @augeas_SOURCE@
-	# Apply patches
-	for PATCHNAME in patches/augeas/*.patch; do echo "Applying $$PATCHNAME..."; $(PATCH) -d ./augeas-source -p1 < $$PATCHNAME || exit ; echo ""; done
-	# Make sure there were no rejects
-	test `find ./augeas-source -name \*.rej | wc -l` = 0
 
 @jq_SOURCE@
 
