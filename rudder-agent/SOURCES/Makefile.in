@@ -37,8 +37,8 @@ openssl_SHA256 = 809c73022dfbda5dc7c6c6908cb838d59cbbace61c02f4e6b5cbf0b3c456ca0
 pcre2_RELEASE = 10.47
 pcre2_SHA256 = c08ae2388ef333e8403e670ad70c0a11f1eed021fd88308d7e02f596fcd9dc16
 # Original URL: https://curl.haxx.se/download/curl-7.58.0.tar.gz
-libcurl_RELEASE = 8.23.0
-libcurl_SHA256 = e3de77cfa6367083c776a26647fc9f633b538c06c3baa73d931a252ac8f72b49
+libcurl_RELEASE = 8.24.0
+libcurl_SHA256 = 879678355aba249bff88332d297dae28c606dbd435720faa52d166c2abf15ef4
 # Original URL: http://download.augeas.net/augeas-1.12.0.tar.gz
 augeas_RELEASE = 1.14.1
 augeas_SHA256 = 368bfdd782e4b9c7163baadd621359c82b162734864b667051ff6bcb57b9edff
