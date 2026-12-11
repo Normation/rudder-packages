@@ -10,7 +10,10 @@ BUILD_LDFLAGS=$(shell [ -x /usr/bin/dpkg-buildflags ] && /usr/bin/dpkg-buildflag
 # NOTE: Rust build is disabled on Debian 8 & Ubuntu 14.04 even if they could support it
 # as they don't support the system-updates modules.
 
-# add openssl to old distributions
+# OpenSSL >= 3.5 is required: embed it (with libcurl, to avoid linking two
+# different libssl in the same process) when the distribution's base repository
+# does not provide it.
+# No version constraint on the openssl dependency: OpenSSL >= 3.5 is checked at runtime.
 OS_CODENAME := $(shell lsb_release -s -c)
 # Ubuntu 18.04
 ifeq (bionic,$(OS_CODENAME))
@@ -28,13 +31,13 @@ WITH = --disable-apt3 --with-augeas --with-lmdb --with-openssl --with-libcurl
 STRIP_OPT = --no-automatic-dbgsym
 BUILDDEB_OPT = -- -Zxz
 endif
-# Ubuntu 24.04
+# Ubuntu 24.04 (OpenSSL 3.0)
 ifeq (noble,$(OS_CODENAME))
-WITH = --disable-apt3 --with-augeas --with-lmdb
+WITH = --disable-apt3 --with-augeas --with-lmdb --with-openssl --with-libcurl
 STRIP_OPT = --no-automatic-dbgsym
 BUILDDEB_OPT = -- -Zxz
 endif
-# Ubuntu 26.04
+# Ubuntu 26.04 (OpenSSL 3.5)
 ifeq (resolute,$(OS_CODENAME))
 WITH = --with-augeas --with-lmdb
 STRIP_OPT = --no-automatic-dbgsym
@@ -51,12 +54,12 @@ ifeq (bullseye,$(OS_CODENAME))
 WITH = --disable-apt3 --with-augeas --with-lmdb --with-openssl --with-libcurl --with-augeas
 STRIP_OPT = --no-automatic-dbgsym
 endif
-# Debian 12
+# Debian 12 (OpenSSL 3.0)
 ifeq (bookworm,$(OS_CODENAME))
-WITH = --disable-apt3 --with-augeas --with-lmdb
+WITH = --disable-apt3 --with-augeas --with-lmdb --with-openssl --with-libcurl
 STRIP_OPT = --no-automatic-dbgsym
 endif
-# Debian 13
+# Debian 13 (OpenSSL 3.5)
 ifeq (trixie,$(OS_CODENAME))
 WITH = --with-augeas --with-lmdb
 STRIP_OPT = --no-automatic-dbgsym
