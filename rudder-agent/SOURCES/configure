@@ -229,7 +229,7 @@ if ! echo "${SECURE_CFLAGS}" | grep -q 'D_FORTIFY_SOURCE'; then
 fi
 
 # Test if compiler supports pie flags if enabled
-if [ "${USE_PIE}" = "true" ]; then
+if [ "${USE_pie}" = "true" ]; then
   test_cc "PIE" "-fPIE" "-pie"
 fi
 
