@@ -135,7 +135,7 @@ install: build rudder-server-version initial-promises initial-ncf
 	mkdir -p $(DESTDIR)/opt/rudder/share/versions
 	install -m 644 rudder-sources/rudder/webapp/sources/rudder/rudder-core/src/main/resources/reportsSchema.sql $(DESTDIR)/opt/rudder/etc/postgresql/
 	install -m 644 rudder-server.service $(DESTDIR)/usr/lib/systemd/system/
-	install -m 755 rudder-server-postinst $(DESTDIR)/opt/rudder/share/package-scripts/
+	install -m 755 rudder-server-postinst rudder-set-postgresql-password $(DESTDIR)/opt/rudder/share/package-scripts/
 	install -m 644 rudder-server-version $(DESTDIR)/opt/rudder/share/versions/
 	mkdir -p $(DESTDIR)/opt/rudder/etc
 	mkdir -p $(DESTDIR)/opt/rudder/etc/plugins/licenses
@@ -186,7 +186,8 @@ install: build rudder-server-version initial-promises initial-ncf
 	install -m 644 $(WEB_RESOURCES)/demo-rudder-users.xml $(DESTDIR)/opt/rudder/etc/rudder-users.xml
 	install -m 644 $(CORE_RESOURCES)/ldap/bootstrap.ldif $(DESTDIR)/opt/rudder/share/
 	install -m 644 $(CORE_RESOURCES)/ldap/init-policy-server.ldif $(DESTDIR)/opt/rudder/share/
-	install -m 644 $(WEB_RESOURCES)/configuration.properties.sample $(DESTDIR)/opt/rudder/etc/rudder-web.properties
+	install -m 600 $(WEB_RESOURCES)/configuration.properties.sample $(DESTDIR)/opt/rudder/etc/rudder-web.properties
+	sed -Ei 's/^(ldap\.authpw|rudder\.(jdbc|webdav)\.password)[[:blank:]]*=.*/\1=/' $(DESTDIR)/opt/rudder/etc/rudder-web.properties
 	install -m 644 $(WEB_RESOURCES)/logback.xml $(DESTDIR)/opt/rudder/etc/
 	cp -r rudder-sources/rudder-techniques/techniques/ $(DESTDIR)/opt/rudder/share/
 
@@ -212,7 +213,7 @@ install: build rudder-server-version initial-promises initial-ncf
 
 	install -m 755 rudder-upgrade $(DESTDIR)/opt/rudder/bin/
 
-	install -m 640 rudder-passwords.conf $(DESTDIR)/opt/rudder/etc/
+	install -m 600 rudder-passwords.conf $(DESTDIR)/opt/rudder/etc/
 
 	# Install documentation
 	cp -rf rudder-doc/html $(DESTDIR)/usr/share/doc/rudder
@@ -236,8 +237,24 @@ install: build rudder-server-version initial-promises initial-ncf
 
 	cp -r initial-promises/ $(DESTDIR)/opt/rudder/share/
 	cp -r initial-ncf/ $(DESTDIR)/opt/rudder/share/
+	$(MAKE) install-password-policies DESTDIR=$(DESTDIR)
 
 	touch $@
+
+# The source archive includes both the templates and pre-rendered bootstrap
+# policies. Apply the same changes to both until they ship in rudder-techniques.
+.PHONY: install-password-policies
+install-password-policies:
+	set -e; for tree in techniques/system initial-promises; do \
+	  base="$(DESTDIR)/opt/rudder/share/$$tree"; \
+	  ext=st; if [ "$$tree" = initial-promises ]; then ext=cf; fi; \
+	  patch -f "$$base/rudder-service-postgresql/1.0/password-check.$$ext" < postgresql-stdin.patch; \
+	  apache="$$base/rudder-service-apache/1.0/apache"; \
+	  patch -f "$$apache/system_rudder_apache_webdav_configuration.cf" < webdav-stdin.patch; \
+	  install -m 644 webdav-credentials.sh "$$apache/"; \
+	done
+	sed -i '/<FILES>/a\    <FILE name="apache/webdav-credentials.sh"><INCLUDED>false</INCLUDED></FILE>' \
+	  $(DESTDIR)/opt/rudder/share/techniques/system/rudder-service-apache/1.0/metadata.xml
 
 clean:
 	rm -rf rudder-users.xml

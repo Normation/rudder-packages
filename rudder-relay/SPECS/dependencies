@@ -1,7 +1,7 @@
-sles-15:pkgconfig postgresql-devel libopenssl-devel clang7
-sles-16:pkgconfig postgresql-devel libopenssl-3-devel clang
-rhel-8:selinux-policy-devel pkgconfig postgresql-devel apr-util-bdb openssl-devel nettle-devel clang
-rhel-9:selinux-policy-devel pkgconfig postgresql-devel apr-util-bdb openssl-devel nettle-devel clang
-rhel-10:selinux-policy-devel pkgconfig postgresql-devel openssl-devel nettle-devel clang
-al-2023:selinux-policy-devel pkgconfig postgresql-devel openssl-devel nettle-devel clang
+sles-15:pkgconfig postgresql-devel libopenssl-devel clang7 patch
+sles-16:pkgconfig postgresql-devel libopenssl-3-devel clang patch
+rhel-8:selinux-policy-devel pkgconfig postgresql-devel apr-util-bdb openssl-devel nettle-devel clang patch
+rhel-9:selinux-policy-devel pkgconfig postgresql-devel apr-util-bdb openssl-devel nettle-devel clang patch
+rhel-10:selinux-policy-devel pkgconfig postgresql-devel openssl-devel nettle-devel clang patch
+al-2023:selinux-policy-devel pkgconfig postgresql-devel openssl-devel nettle-devel clang patch
 rust:yes

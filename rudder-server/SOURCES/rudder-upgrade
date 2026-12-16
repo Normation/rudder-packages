@@ -1,6 +1,7 @@
 #!/bin/bash
 
 set -eE
+unset PGPASSWORD SQL_PASSWORD LDAP_PASSWORD REFERENCE_LDAP_PASSWORD REFERENCE_SQL_PASSWORD PROPERTY_LDAP_PASSWORD PROPERTY_SQL_PASSWORD
 
 function anomaly_handler() {
   echo ""
@@ -83,7 +84,6 @@ if [ -f /opt/rudder/etc/rudder-web.properties -a ${TOTAL_CREDENTIALS} -eq 4 ]; t
   SQL_PORT="$(grep -E '^rudder.jdbc.url[ \t]*=' ${RUDDER_OPT}/etc/rudder-web.properties | cut -d '=' -f 2- | sed 's%^.*://\(.*\):\(.*\)/.*$%\2%')"
   SQL_DATABASE="$(grep -E '^rudder.jdbc.url[ \t]*=' ${RUDDER_OPT}/etc/rudder-web.properties | cut -d '=' -f 2- | sed 's%^.*://.*:.*/\(.*\)$%\1%')"
 
-  export PGPASSWORD="${SQL_PASSWORD}"
 else
   # No database access credentials in rudder-web.properties... Try anyway using "guessed" values.
   echo "WARNING: Database access credentials are missing in /opt/rudder/etc/rudder-web.properties, trying to guess adequate values."
@@ -91,13 +91,9 @@ else
   LDAP_PASSWORD=$(grep "^rootpw" /opt/rudder/etc/openldap/slapd.conf | sed "s/\w*\s*['\"]\?\([^\"']*\)['\"]\?$/\1/")
 
   SQL_USER="rudder"
-  SQL_PASSWORD="Normation"
   SQL_SERVER="localhost"
   SQL_PORT="5432"
   SQL_DATABASE="rudder"
-
-  # We rely on .pgpass instead
-  unset PGPASSWORD
 fi
 
 # Override any server values with those from ${RUDDER_ROLES_FILE}, unless this is a monolithic
@@ -259,7 +255,6 @@ update_credentials() {
       # Don't leak the password in the process list
       sed -i -f <(printf 's%%rudder.jdbc.password[ \\t]*=.*%%rudder.jdbc.password=%s%%' "${REFERENCE_SQL_PASSWORD}") /opt/rudder/etc/${property_file}
       SQL_PASSWORD=${REFERENCE_SQL_PASSWORD}
-      export PGPASSWORD="${SQL_PASSWORD}"
       echo " SQL Credentials updated"
     fi
 
@@ -486,6 +481,16 @@ echo -n "INFO: Upgrading PostgreSQL DB..."
 if [ "$SQL_SERVER" = "localhost" ]; then
   systemctl start $(systemctl --no-ask-password list-unit-files --type service | awk -F'.' '{print $1}' | grep -E "^postgresql-?[0-9]*$" | tail -n 1)
 fi
+# Use the final credentials after update_credentials and any host override.
+# Only the path is exported. Fall back to the existing .pgpass if needed.
+upgrade_pgpass=""
+if [ -n "${SQL_PASSWORD:-}" ]; then
+  upgrade_pgpass=$(mktemp)
+  trap 'rm -f -- "$upgrade_pgpass"' EXIT
+  printf '%s:%s:%s:%s:%s\n' "$SQL_SERVER" "$SQL_PORT" "$SQL_DATABASE" "$SQL_USER" \
+    "$(printf '%s' "$SQL_PASSWORD" | sed 's/[\\:]/\\&/g')" > "$upgrade_pgpass"
+  export PGPASSFILE="$upgrade_pgpass"
+fi
 if retry_wrapper "${PSQL} -t -d ${SQL_DATABASE} -c 'select 1' >/dev/null 2>&1" "PostgreSQL";
 then
   echo " OK"
@@ -493,6 +498,12 @@ then
 else
   echo " ERROR"
   INCOMPLETE_MIGRATION=true
+fi
+
+if [ -n "$upgrade_pgpass" ]; then
+  rm -f -- "$upgrade_pgpass"
+  trap - EXIT
+  unset PGPASSFILE
 fi
 
 # Upgrade ldap properties
