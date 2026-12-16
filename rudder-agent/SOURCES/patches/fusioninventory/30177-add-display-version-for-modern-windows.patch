@@ -1,0 +1,32 @@
+diff -ruN a/lib/FusionInventory/Agent/Inventory.pm b/FusionInventory/Agent/Inventory.pm
+--- a/lib/FusionInventory/Agent/Inventory.pm	2026-12-16 15:18:09.301733169 +0100
++++ b/lib/FusionInventory/Agent/Inventory.pm	2026-12-16 15:18:20.249566697 +0100
+@@ -31,7 +31,7 @@
+                              VMNAME VMHOSTSERIAL/ ],
+     OPERATINGSYSTEM  => [ qw/KERNEL_NAME KERNEL_VERSION NAME VERSION FULL_NAME
+                              SERVICE_PACK INSTALL_DATE FQDN DNS_DOMAIN HOSTID
+-                             SSH_KEY ARCH BOOT_TIME TIMEZONE/ ],
++                             SSH_KEY ARCH BOOT_TIME TIMEZONE UPDATE_BUILD_REVISION DISPLAY_VERSION/ ],
+     ACCESSLOG        => [ qw/USERID LOGDATE/ ],
+ 
+     ANTIVIRUS        => [ qw/COMPANY ENABLED GUID NAME UPTODATE VERSION
+diff -ruN a/lib/FusionInventory/Agent/Task/Inventory/Win32/OS.pm b/FusionInventory/Agent/Task/Inventory/Win32/OS.pm
+--- a/lib/FusionInventory/Agent/Task/Inventory/Win32/OS.pm	2026-12-16 15:18:09.302494796 +0100
++++ b/lib/FusionInventory/Agent/Task/Inventory/Win32/OS.pm	2026-12-16 15:18:20.250386133 +0100
+@@ -96,6 +96,16 @@
+         path => 'HKEY_LOCAL_MACHINE/Software/Microsoft/Windows NT/CurrentVersion/ReleaseId'
+     );
+     $os->{VERSION} = $releaseid if $releaseid;
++    # Support DisplayVersion as Operating System version for Windows 10 (since version 21H1) & Windows 11
++    my $displayVersion = getRegistryValue(
++        path => 'HKEY_LOCAL_MACHINE/Software/Microsoft/Windows NT/CurrentVersion/DisplayVersion'
++    );
++    $os->{DISPLAY_VERSION} = $displayVersion if $displayVersion;
++    # Support Update Build Revision (UBR) number on Windows 10+
++    my $ubr = hex2dec(getRegistryValue(
++        path => 'HKEY_LOCAL_MACHINE/SOFTWARE/Microsoft/Windows NT/CurrentVersion/UBR'
++    ));
++    $os->{UPDATE_BUILD_REVISION} = $ubr if $ubr;
+ 
+     # We want to always reset FQDN on remote wmi inventory as it was set to local
+     # agent fqdn in Generic module
