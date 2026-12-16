@@ -18,6 +18,11 @@ override_dh_gencontrol:
 
 override_dh_dwz:
 
+# The MCP server is opt-in, don't let debhelper enable and start it.
+# The postinst and prerm handle its restart and stop.
+override_dh_installsystemd:
+	dh_installsystemd --exclude=rudder-mcp.service
+
 # default zst on ubuntu22 is not supported on our repository
 # but xz is supported on all our supported debian based server os
 override_dh_builddeb:
