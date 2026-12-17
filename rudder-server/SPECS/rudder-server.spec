@@ -97,7 +97,7 @@ Requires: postgresql15-server
 Requires: postgresql-server >= 13
 %endif
 
-BuildRequires: gcc, rsync
+BuildRequires: gcc, rsync, pkgconfig
 
 # OS-specific dependencies
 
@@ -281,6 +281,8 @@ if type sestatus >/dev/null 2>&1 && sestatus | grep -q "enabled"; then
   # including the file contexts defined in the rudder-webapp module
   restorecon -iRF /var/rudder/configuration-repository/techniques
   restorecon -iRF /var/rudder/run
+  # Add 3031 (MCP server) to ports apache can connect to
+  semanage port -l | grep ^http_port_t | grep -qw 3031 || semanage port -a -t http_port_t -p tcp 3031
 fi
 %endif
 
@@ -334,6 +336,7 @@ set -e
 
 if [[ $1 -eq 0 ]]
 then
+  systemctl stop rudder-mcp || true
   systemctl stop rudder-jetty
   systemctl stop rudder-slapd
 fi
@@ -414,6 +417,8 @@ rm -rf %{buildroot}
 %config(noreplace) /opt/rudder/etc/webapp/rudder-users.xml
 %config(noreplace) /opt/rudder/etc/logback.xml
 %config(noreplace) /opt/rudder/etc/rudder-passwords.conf
+%config(noreplace) /opt/rudder/etc/rudder-mcp/main.conf
+%config(noreplace) /opt/rudder/etc/rudder-mcp/logging.conf
 %config(noreplace) /etc/default/rudder-jetty
 %attr(0600, root, root) /opt/rudder/etc/rudder-passwords.conf
 /usr/lib/systemd/system/

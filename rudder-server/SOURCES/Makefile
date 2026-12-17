@@ -36,6 +36,7 @@ APACHE_CONFDIR = apache2/conf-available
 JETTY_SCRIPT= jetty.sh
 WEBAPPDIR = rudder-sources/rudder/webapp/sources
 LANGDIR = rudder-sources/rudder/policies
+MCPDIR = rudder-sources/rudder/mcp
 CORE_RESOURCES = $(WEBAPPDIR)/rudder/rudder-core/src/main/resources
 WEB_RESOURCES = $(WEBAPPDIR)/rudder/rudder-web/src/main/resources
 
@@ -106,7 +107,7 @@ rudder-doc:
 PATCHES_SHA = $(shell find patches/ -type f | sort | xargs sha256sum | sha256sum | awk '{print $$1}')
 CACHE_PARAMETERS := --with-env name=openldap ldap=$(OPENLDAP_SHA256) patches=$(PATCHES_SHA) release_type=$(RELEASE_TYPE) build_path=$(CURDIR)
 BUILD_LDAP = $(shell ../../build-caching get openldap-source/ $(CACHE_PARAMETERS) || echo build-ldap)
-build: $(BUILD_LDAP) rudder-sources build-rudderc rudder-doc jetty rudder.war
+build: $(BUILD_LDAP) rudder-sources build-rudderc build-mcp rudder-doc jetty rudder.war
 	# save ldap build into cache
 	if [ "$(BUILD_LDAP)" != "" ]; then ../../build-caching put openldap-source/ $(CACHE_PARAMETERS); fi
 	touch $@
@@ -121,6 +122,9 @@ build-ldap: openldap-source
 
 build-rudderc: rudder-sources
 	cd $(LANGDIR) && make cargo-release BIN=rudderc
+
+build-mcp: rudder-sources
+	cd $(MCPDIR) && make build
 
 rudder-server-version:
 	# versions details from the source tarball
@@ -178,6 +182,9 @@ install: build rudder-server-version initial-promises initial-ncf
 
 	# Install language
 	cd $(LANGDIR)/rudderc && make $(DEBUGOPT) install DESTDIR=$(DESTDIR)
+
+	# Install MCP server
+	cd $(MCPDIR) && make $(DEBUGOPT) install DESTDIR=$(DESTDIR)
 
 	# Install openldap
 	install -m 640 slapd.conf $(DESTDIR)/opt/rudder/etc/openldap/slapd.conf

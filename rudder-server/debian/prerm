@@ -19,6 +19,7 @@ set -e
 
 case "$1" in
     remove)
+      systemctl stop rudder-mcp || true
       systemctl stop rudder-jetty
       systemctl stop rudder-slapd
     ;;
