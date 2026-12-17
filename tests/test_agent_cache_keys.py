@@ -306,7 +306,7 @@ class AgentCacheKeysTest(unittest.TestCase):
 
     def test_patch_content_changes_keys(self):
         # #15881: the patches hash only covered file names
-        caches = {"augeas": ["dependencies", "cfengine"], "cfengine": ["cfengine"], "fusioninventory": ["fusion"]}
+        caches = {"cfengine": ["cfengine"], "fusioninventory": ["fusion"]}
         for directory, names in caches.items():
             with self.subTest(patches=directory):
                 patch_dir = os.path.join(self.sources, "patches", directory)
@@ -316,16 +316,6 @@ class AgentCacheKeysTest(unittest.TestCase):
                 after = self.make(keys_only=True)
                 for name in names:
                     self.assertNotEqual(before.cache(name), after.cache(name), name)
-
-    def test_augeas_patches_invalidate_augeas_caches(self):
-        before = self.make()
-        self.write(os.path.join(self.sources, "patches/augeas/99999-new.patch"), "patch\n")
-        after = self.make()
-        self.assertNotEqual(before.rust_keys()["rudder-agent-augeas"], after.rust_keys()["rudder-agent-augeas"])
-        self.assertNotEqual(before.cache("dependencies"), after.cache("dependencies"))
-        self.assertNotEqual(before.cache("cfengine"), after.cache("cfengine"))
-        # modules that do not link augeas are unaffected
-        self.assertEqual(before.rust_keys()["rudder-agent-commands"], after.rust_keys()["rudder-agent-commands"])
 
     def test_recipe_change_invalidates_all_caches(self):
         # #28934

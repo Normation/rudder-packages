@@ -200,7 +200,7 @@ RUST_SOURCES_SHA = $(shell cd rudder-sources/rudder && { \
 		echo "$$f"; $(SED) 's/\(version = "[^"]*git\)[0-9]\{12\}/\1/' "$$f"; \
 	done ; } | openssl dgst -sha256 | awk '{print $$2}')
 RUST_CACHE_PARAMETERS = --with-env source=$(RUST_SOURCES_SHA) recipe=$(RECIPE_SHA)
-AUGEAS_MODULE_CACHE_PARAMETERS = $(RUST_CACHE_PARAMETERS) augeas=$(augeas_SHA256) augeas_patches=$(AUGEAS_PATCHES_SHA)
+AUGEAS_MODULE_CACHE_PARAMETERS = $(RUST_CACHE_PARAMETERS) augeas=$(augeas_SHA256)
 
 @UNLESS_augeas@AUGEAS_DO=true
 build-agent: @augeas_DEP@ rudder-sources
@@ -288,8 +288,6 @@ build-pcre2: pcre2-source
 	cd pcre2-source && $(MAKE) install DESTDIR=$(CURDIR)/dependencies
 	touch $@
 
-# Patches are part of the augeas cache keys (dependencies and augeas module)
-AUGEAS_PATCHES_SHA = $(shell find patches/augeas -type f | LC_ALL=C sort | xargs openssl dgst -sha256 | openssl dgst -sha256 | awk '{print $$2}')
 build-augeas: augeas-source
 	cd augeas-source && ./configure --disable-dependency-tracking --prefix=$(RUDDER_DIR) @AUGEAS_ARGS@ CPPFLAGS="-I$(CURDIR)/dependencies$(RUDDER_DIR)/include" $(BUILD_FLAGS_EXE)
 	cd augeas-source && $(MAKE)
@@ -304,7 +302,7 @@ build-jq: jq-source
 	cd jq-source && $(MAKE) install DESTDIR=$(CURDIR)/dependencies
 	touch $@
 
-DEPS_CACHE_PARAMETERS = --with-env name=dependencies configure=$(CONFIGURE_ARGS_HASH) recipe=$(RECIPE_SHA) pcre2=${pcre2_SHA256} lmdb=$(lmdb_SHA256) openssl=$(openssl_SHA256) libcurl=$(libcurl_SHA256) librsync=$(librsync_SHA256) augeas=$(augeas_SHA256) augeas_patches=$(AUGEAS_PATCHES_SHA) jq=$(jq_SHA256) @CACHE_ARGS@
+DEPS_CACHE_PARAMETERS = --with-env name=dependencies configure=$(CONFIGURE_ARGS_HASH) recipe=$(RECIPE_SHA) pcre2=${pcre2_SHA256} lmdb=$(lmdb_SHA256) openssl=$(openssl_SHA256) libcurl=$(libcurl_SHA256) librsync=$(librsync_SHA256) augeas=$(augeas_SHA256) jq=$(jq_SHA256) @CACHE_ARGS@
 # Strictly speaking we don't need jq here but it's easier to include it in the cache
 CFENGINE_DEPS = $(shell set -x; ../../build-caching get dependencies/ $(DEPS_CACHE_PARAMETERS) || echo @lmdb_DEP@ @openssl_DEP@ @libcurl_DEP@ @librsync_DEP@ @pcre2_DEP@ @augeas_DEP@ @jq_DEP@ )
 
