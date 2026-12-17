@@ -18,6 +18,7 @@ pipeline {
                     steps {
                         sh script: 'typos', label: 'check typos'
                         sh script: './qa-test --shell', label: 'shell scripts lint'
+                        sh script: './qa-test --python', label: 'python tests'
                     }
                     post {
                         always {
