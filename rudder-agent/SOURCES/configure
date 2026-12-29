@@ -192,6 +192,10 @@ if [ -x /usr/bin/dpkg ]; then
 fi
 if [ "${CROSS_COMPILE}" = "win64" ]; then
   SSL_CONFIGURE="${PERL} ./Configure mingw64 --cross-compile-prefix=x86_64-w64-mingw32-"
+  # /opt/rudder has no meaning on Windows, the directories built in the binaries must be under
+  # the agent folder, where only administrators can write. This is for the compilation only,
+  # the installation still goes to /opt/rudder in the temporary directory.
+  SSL_MAKE_ARGS="OPENSSLDIR='C:/Program Files/Rudder/etc/ssl' MODULESDIR='C:/Program Files/Rudder/lib/ossl-modules'"
 fi
 
 # Test gcc flags
@@ -319,6 +323,7 @@ SED_EXPR="${SED_EXPR}
 s%@CONFIG_VARS@%${CONFIG_VARS}%;t t
 s%@_GET@%${_GET}%;t t
 s%@SSL_CONFIGURE@%${SSL_CONFIGURE}%;t t
+s%@SSL_MAKE_ARGS@%${SSL_MAKE_ARGS}%;t t
 s%@ZLIB_ARGS@%${ZLIB_ARGS}%;t t
 s%@LIBXML2_ARGS@%${LIBXML2_ARGS}%;t t
 s%@LIBCURL_ARGS@%${LIBCURL_ARGS}%;t t
