@@ -33,6 +33,7 @@ RUST_ENTRIES = {
     "rudder-agent-commands": ["rudder-module-commands"],
     "rudder-agent-scheduler": ["rudder-module-scheduler"],
     "rudder-agent-augeas": ["rudder-module-augeas", "raugtool"],
+    "agent": ["agent"],
 }
 BINARIES = sorted(b for bins in RUST_ENTRIES.values() for b in bins)
 
