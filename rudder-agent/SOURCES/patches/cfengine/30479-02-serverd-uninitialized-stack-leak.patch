@@ -1,0 +1,54 @@
+Backport of CFEngine core commit d8b88f15fc96711e8180102c450be4a09f471179
+
+Subject: fix leak of uninitialized stack memory in CfGetFile refusal replies
+Author: Dhanraj E
+
+CfGetFile() in cf-serverd/server_common.c has a local reply buffer:
+
+    char sendbuffer[CF_BUFSIZE + 256], filename[CF_BUFSIZE - 128];
+
+On its two early-return paths, access refused by TransferRights() and
+open() failure, it writes only the short CF_FAILEDSTR status string with
+snprintf() and then sends args->buf_size bytes of the buffer back to the
+client:
+
+    snprintf(sendbuffer, CF_BUFSIZE, "%s", CF_FAILEDSTR);
+    ...
+    SendSocketStream(ConnectionInfoSocket(conn_info), sendbuffer, args->buf_size);
+    ...                                      (or TLSSend() on the TLS protocol)
+
+args->buf_size is the block size from the client's "GET <buf_size> <file>"
+request, validated only to be within 1..CF_BUFSIZE. CF_FAILEDSTR is 59
+bytes, so a client that asks for a file it is not granted, or one that
+cannot be opened, with buf_size near CF_BUFSIZE makes the server, running
+as root, transmit up to about 4 KB of uninitialized stack per request. The
+bytes past the status string are whatever the frame held from earlier
+request handling.
+
+The successful-transfer loop already memsets the buffer before each read,
+and CfEncryptGetFile() reports refusals with FailedTransfer() rather than
+sending from the buffer, so only these GET refusal/error replies leak.
+
+Zero-initialize sendbuffer at declaration. Valid transfers are unchanged;
+the refusal and error replies now pad with zeros instead of stack contents.
+
+Changelog: Title
+Signed-off-by: Dhanraj E <dhanraj@labs.digiscrypt.com>
+
+
+diff --git a/cf-serverd/server_common.c b/cf-serverd/server_common.c
+index d6859bed2..3d26e8ecd 100644
+--- a/cf-serverd/server_common.c
++++ b/cf-serverd/server_common.c
+@@ -415,7 +415,10 @@ void CfGetFile(ServerFileGetState *args)
+ 
+     int fd;
+     off_t n_read, total = 0, sendlen = 0, count = 0;
+-    char sendbuffer[CF_BUFSIZE + 256], filename[CF_BUFSIZE - 128];
++    /* sendbuffer is zero-initialized because the access-refused and open-error
++     * paths below send args->buf_size bytes of it after writing only a short
++     * CF_FAILEDSTR, and args->buf_size is chosen by the client. */
++    char sendbuffer[CF_BUFSIZE + 256] = { 0 }, filename[CF_BUFSIZE - 128];
+     struct stat sb;
+     int blocksize = 2048;
+ 

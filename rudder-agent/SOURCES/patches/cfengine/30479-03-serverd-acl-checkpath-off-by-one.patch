@@ -1,0 +1,30 @@
+Backport of CFEngine core commit b4818cd74a2a15dee9c5aa260e0a32f5eb0169b1
+
+Subject: cf-serverd: Fixed off-by-one stack overflow in acl_CheckPath()
+Author: github-actions[bot]
+
+A 4096 character request path (OPENDIR/STAT on a directory with a
+PATH_MAX - 1 canonical path) wrote the NUL one byte past mangled_path.
+Skip the special variable check when the path does not fit.
+
+Changelog: Title
+Signed-off-by: Dhanraj E <dhanraj@labs.digiscrypt.com>
+(cherry picked from commit 0e657ae839f2f02cebbab3c14309d15f68085a2f)
+
+
+diff --git a/cf-serverd/server_access.c b/cf-serverd/server_access.c
+index 52972136d..41b333322 100644
+--- a/cf-serverd/server_access.c
++++ b/cf-serverd/server_access.c
+@@ -329,6 +329,11 @@ bool acl_CheckPath(const struct acl *acl, const char *reqpath,
+      * e.g. turn "/path/to/192.168.1.1.json"
+      *      to   "/path/to/$(connection.ip).json" */
+     char mangled_path[PATH_MAX];
++    if (reqpath_len >= sizeof(mangled_path))
++    {
++        /* Does not fit, same as an overflow in ReplaceSpecialVariables(). */
++        return access;
++    }
+     memcpy(mangled_path, reqpath, reqpath_len + 1);
+     size_t mangled_path_len =
+         ReplaceSpecialVariables(mangled_path, sizeof(mangled_path),

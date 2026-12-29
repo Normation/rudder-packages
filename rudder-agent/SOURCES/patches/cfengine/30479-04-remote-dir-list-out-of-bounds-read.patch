@@ -1,0 +1,77 @@
+Backport of CFEngine core commit d8f94714f055f3b6550de48396df1dff46487fcc
+
+Subject: Fixed out-of-bounds read in RemoteDirList when parsing a listing
+Author: Dhanraj E
+
+`RemoteDirList` walks the NUL-separated entries of a server reply with
+`for (sp = recvbuffer; *sp != '\0'; sp += strlen(sp) + 1)`, never looking
+at the length `ReceiveTransaction` returned, so a reply that does not end
+in the double `'\0'` carries the scan on into whatever the previous reply
+left in the buffer, and off the end of it when that residue holds no NUL.
+a hostile policy server can thus synthesise directory entries out of
+buffer leftovers, or silently drop the entries of the last packet by
+leaving a stale `CFD_TERMINATOR` where the scan resumes, which is what
+the new test does. the encrypted branch discards `DecryptString`'s return
+as well, so the plaintext is never terminated and the scan runs past that
+too; both lengths are now honoured, the same way `ProtocolOpenDir` in
+`libcfnet/protocol.c` already bounds this loop. reached as root from any
+recursive `copy_from`, through `SourceSearchAndCopy` ->
+`AbstractDirOpen` -> `RemoteDirList`.
+
+Also asserts `conn != NULL` at the top of the function, per the
+pre-existing CodeQL alerts.
+
+Changelog: Title
+Signed-off-by: Dhanraj E <dhanraj@labs.digiscrypt.com>
+
+
+diff --git a/libcfnet/client_code.c b/libcfnet/client_code.c
+index 56935918b..d5beb0c1e 100644
+--- a/libcfnet/client_code.c
++++ b/libcfnet/client_code.c
+@@ -345,6 +345,8 @@ void DisconnectServer(AgentConnection *conn)
+  * since every directory has to contain at least . and .. */
+ Item *RemoteDirList(const char *dirname, bool encrypt, AgentConnection *conn)
+ {
++    assert(conn != NULL);
++
+     char sendbuffer[CF_BUFSIZE];
+     char recvbuffer[CF_BUFSIZE];
+     char in[CF_BUFSIZE];
+@@ -414,8 +416,18 @@ Item *RemoteDirList(const char *dirname, bool encrypt, AgentConnection *conn)
+         if (encrypt)
+         {
+             memcpy(in, recvbuffer, nbytes);
+-            DecryptString(recvbuffer, sizeof(recvbuffer), in, nbytes,
+-                          conn->encryption_type, conn->session_key);
++            nbytes = DecryptString(recvbuffer, sizeof(recvbuffer), in, nbytes,
++                                   conn->encryption_type, conn->session_key);
++            if (nbytes <= 0 || (size_t) nbytes >= sizeof(recvbuffer))
++            {
++                Log(LOG_LEVEL_ERR,
++                    "Failed to decrypt server packet when listing directory '%s'!",
++                    dirname);
++                goto err;
++            }
++            /* ReceiveTransaction() terminates the plaintext packets, this
++             * terminates the decrypted ones. */
++            recvbuffer[nbytes] = '\0';
+         }
+ 
+         if (recvbuffer[0] == '\0')
+@@ -439,9 +451,13 @@ Item *RemoteDirList(const char *dirname, bool encrypt, AgentConnection *conn)
+             goto err;
+         }
+ 
+-        /* Double '\0' means end of packet. */
+-        for (char *sp = recvbuffer; *sp != '\0'; sp += strlen(sp) + 1)
++        /* Double '\0' means end of packet, but only the bytes we received
++         * belong to it. */
++        for (int i = 0; i < nbytes && recvbuffer[i] != '\0';
++             i += strlen(recvbuffer + i) + 1)
+         {
++            const char *const sp = recvbuffer + i;
++
+             if (strcmp(sp, CFD_TERMINATOR) == 0)      /* end of all packets */
+             {
+                 return start;

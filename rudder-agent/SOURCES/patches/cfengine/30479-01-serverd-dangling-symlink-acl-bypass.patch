@@ -1,0 +1,94 @@
+Backport of CFEngine core commit 7fe1afc168d2a51bf64aa49a94e407ba0562a289
+
+Subject: cf-serverd: Fixed path ACL bypass through dangling symlink requests
+Author: github-actions[bot]
+
+PreprocessRequestPath() (TLS protocol) and AccessControl() (classic
+protocol) canonicalise the requested path with realpath() before matching
+it against the path ACL, and that match is a plain string prefix check.
+realpath() fails on a dangling symlink, and both functions then fell back
+to the path exactly as the client sent it, with '..' components and
+symlinked directories unresolved. A client admitted to /srv/admitted could
+request /srv/admitted/../../etc/some-dangling-link: lstat() resolves it
+outside the admitted tree, while the prefix match admits it (and deny
+rules miss it). STAT then returns the lstat() metadata and readlink()
+target of any dangling symlink on the server.
+
+For a dangling symlink, canonicalise its parent directory with realpath()
+and append the link name instead. The classic branch also no longer reads
+statbuf after a failed lstat().
+
+Changelog: Title
+Signed-off-by: Dhanraj E <dhanraj@labs.digiscrypt.com>
+(cherry picked from commit 4f7cb87a91e5f0f8eb4214cae15823f62ecc3eb4)
+
+
+diff --git a/cf-serverd/server_common.c b/cf-serverd/server_common.c
+index 3809d8d8a..a40a04e82 100644
+--- a/cf-serverd/server_common.c
++++ b/cf-serverd/server_common.c
+@@ -1307,6 +1307,48 @@ size_t ShortcutsExpand(char *path, size_t path_size,
+     return (size_t) -1;
+ }
+ 
++/**
++ * Get the canonical path of a dangling symlink.
++ *
++ * realpath() fails if the symlink target does not exist. Instead, this
++ * resolves the parent directory with realpath() and appends the link name.
++ * The link itself is not followed.
++ *
++ * Example: "/srv/admitted/../dangling" becomes "/srv/dangling".
++ *
++ * The caller must check that #path is a symlink.
++ *
++ * @return true on success, with the result written to #dst.
++ */
++static bool ResolveDanglingSymlink(const char *path, char *dst, size_t dst_size)
++{
++    const char *link_name = ReadLastNode(path);
++    if (link_name[0] == '\0')
++    {
++        return false;
++    }
++
++    char *parent = GetParentDirectoryCopy(path);
++    if (parent == NULL)
++    {
++        return false;
++    }
++
++    char resolved[PATH_MAX];
++    const char *ok = realpath(parent, resolved);
++    free(parent);
++    if (ok == NULL)
++    {
++        return false;
++    }
++
++    size_t resolved_len = strlen(resolved);
++    bool need_separator = !IsFileSep(resolved[resolved_len - 1]);
++    int ret = snprintf(dst, dst_size, "%s%s%s", resolved,
++                       need_separator ? FILE_SEPARATOR_STR : "", link_name);
++    return (ret >= 0 && (size_t) ret < dst_size);
++}
++
+ /**
+  * Canonicalize a path, ensure it is absolute, and resolve all symlinks.
+  * In detail:
+@@ -1383,11 +1425,13 @@ size_t PreprocessRequestPath(char *reqpath, size_t reqpath_size)
+         /* { */
+ 
+         /* } */
++        /* Cap at PATH_MAX like realpath(), since callers such as
++         * acl_CheckPath() copy the result into PATH_MAX sized buffers */
+         struct stat statbuf;
+-        if ((lstat(reqpath, &statbuf) == 0) && S_ISLNK(statbuf.st_mode))
++        if ((lstat(reqpath, &statbuf) == 0) && S_ISLNK(statbuf.st_mode) &&
++            ResolveDanglingSymlink(reqpath, dst, MIN(sizeof(dst), PATH_MAX)))
+         {
+             Log(LOG_LEVEL_VERBOSE, "Requested file is a dead symbolic link (filename: %s)", reqpath);
+-            strlcpy(dst, reqpath, CF_BUFSIZE);
+         }
+         else
+         {
