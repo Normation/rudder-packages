@@ -1,0 +1,48 @@
+Backport of CFEngine core commit ee732b74378b6556de844680e770054c1719a3b4
+Only the cf-agent part: the patched cf-net code does not exist in 3.24
+
+Subject: Reject directory listing entries containing a path separator
+Author: aizu-m
+
+Entries from a remote directory listing are joined to a local path
+during recursive copy (cf-agent) and getdir (cf-net). A genuine dirent
+is a single path component; one carrying a separator escapes the
+destination once joined, so a hostile server can write outside it.
+ConsiderFile() already blocks ".", ".." and "..."; reject
+separator-bearing names there and in process_dir_recursive() too.
+
+Signed-off-by: aizu-m <aizumusheer2@gmail.com>
+
+
+diff --git a/cf-agent/files_properties.c b/cf-agent/files_properties.c
+index d5fa3b658..ef9101de0 100644
+--- a/cf-agent/files_properties.c
++++ b/cf-agent/files_properties.c
+@@ -26,6 +26,7 @@
+ 
+ #include <files_names.h>
+ #include <files_interfaces.h>
++#include <file_lib.h>                                      /* IsFileSep */
+ #include <item_lib.h>
+ 
+ static Item *SUSPICIOUSLIST = NULL; /* GLOBAL_P */
+@@ -69,6 +70,19 @@ static bool ConsiderFile(const char *nodename, const char *path, struct stat *st
+         return false;
+     }
+ 
++    /* A directory entry is a single path component and never contains a
++     * separator. One that does (e.g. "../x" from a hostile server's listing)
++     * would escape 'path' when the two are joined, see
++     * http://cwe.mitre.org/data/definitions/32.html */
++    for (const char *s = nodename; *s != '\0'; s++)
++    {
++        if (IsFileSep(*s))
++        {
++            Log(LOG_LEVEL_WARNING, "Path separator in directory entry '%s/%s', skipping", path, nodename);
++            return false;
++        }
++    }
++
+     for (i = 0; SKIPFILES[i] != NULL; i++)
+     {
+         if (strcmp(nodename, SKIPFILES[i]) == 0)
