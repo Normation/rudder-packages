@@ -13,8 +13,11 @@
 #             -> posttrans
 
 set -e
+unset PGPASSWORD PASSWORD SQL_PASSWORD DB_PASSWORD RUDDER_PSQL_PASSWORD RUDDER_OPENLDAP_BIND_PASSWORD RUDDER_WEBDAV_PASSWORD
 
 LDAP_CONF="/opt/rudder/etc/openldap/slapd.conf"
+PASSWORDS="/opt/rudder/etc/rudder-passwords.conf"
+WEB_PROPERTIES="/opt/rudder/etc/rudder-web.properties"
 LDAP_LOG="/var/log/rudder/ldap/"
 RUDDER_DIR="/opt/rudder/"
 LOG_FILE="/var/log/rudder/install/rudder-server-$(date +%Y%m%d).log"
@@ -24,9 +27,10 @@ mkdir -p /var/log/rudder/install
 RUDDER_FIRST_INSTALL="$1"
 APACHE="$2"
 DB_NOT_INITIALIZED="$3"
-if [ -z "$1" ]
+APACHE_GROUP="$4"
+if [ -z "$RUDDER_FIRST_INSTALL" ] || [ -z "$APACHE_GROUP" ]
 then
-  echo "Usage: $0 <RUDDER_FIRST_INSTALL>"
+  echo "Usage: $0 <RUDDER_FIRST_INSTALL> <APACHE> <DB_NOT_INITIALIZED> <APACHE_GROUP>"
   echo " This should only be called from a package postinstall command"
   exit 1
 fi
@@ -35,30 +39,96 @@ mkdir -p /var/log/rudder/install
 
 echo "`date` - Starting rudder-server-postinst script" >> ${LOG_FILE}
 
+echo "Creating rudder users" >> ${LOG_FILE}
+if ! getent group rudder-slapd >/dev/null; then
+  groupadd --system rudder-slapd >> ${LOG_FILE}
+fi
 
-LOCAL_DB="true"
-# DB is not initialized on redhat at first install, create db in this case
-# However, on SLES, postgresql is not started at first install, so we can't check user existence before ensuring postgresql is started
+if ! getent passwd rudder-slapd >/dev/null; then
+  useradd --system --gid rudder-slapd --shell /bin/false --home-dir /var/rudder/ldap --comment "Rudder LDAP server,,," rudder-slapd >> ${LOG_FILE}
+fi
 
-# check if we have a local database or not
-if [ -f /opt/rudder/etc/rudder-web.properties ]
-then
-  if grep -q rudder.jdbc.url /opt/rudder/etc/rudder-web.properties
-  then
-    # if it is an external DB, do not run
-    if ! grep -qE '^rudder.jdbc.url=jdbc:postgresql://(localhost|127\.0\.)' /opt/rudder/etc/rudder-web.properties
-    then
-      echo "INFO: External database detected"
-      echo "`date` - INFO: External database detected" >> ${LOG_FILE}
-      LOCAL_DB="false"
-    fi
-    if [ -f "${EXTERNAL_DB_CONF}" ]
-    then
-      echo "INFO: External database configuration file detected"
-      echo "`date` - INFO: External database detected" >> ${LOG_FILE}
-      LOCAL_DB="false"
-    fi
+chown root:rudder-slapd "${LDAP_CONF}"
+chmod 640 "${LDAP_CONF}"
+
+# Stop a previous daemon still serving the default, even if provisioning fails.
+systemctl daemon-reload
+CURRENT_ROOTPW=$(awk '/^rootpw[[:blank:]]/ {gsub(/["\047]/, "", $2); print $2}' "$LDAP_CONF")
+if [[ -z "$CURRENT_ROOTPW" || "$CURRENT_ROOTPW" == secret ]]; then
+  systemctl stop rudder-slapd
+fi
+
+LOCAL_DB=true
+if [ -f "$EXTERNAL_DB_CONF" ] || grep -Eq '^rudder\.postgresql\.local[[:blank:]]*=[[:blank:]]*false' "$WEB_PROPERTIES" ||
+   ! grep -Eq '^rudder\.jdbc\.url[[:blank:]]*=[[:blank:]]*jdbc:postgresql://(localhost[:/]|127\.0\.)' "$WEB_PROPERTIES"; then
+  echo "INFO: External database detected"
+  LOCAL_DB=false
+fi
+
+# Keep passwords out of process arguments. Require one setting so a missing
+# or ambiguous key cannot silently leave the packaged default in place.
+set_password_line() {
+  local file=$1 pattern=$2 line=$3 escaped
+  if [ "$(grep -Ec "$pattern" "$file")" != 1 ]; then
+    echo "ERROR: Expected one password setting matching $pattern in $file" >&2
+    exit 1
   fi
+  escaped=$(printf '%s' "$line" | sed 's/[\\&@]/\\&/g')
+  printf 's@%s.*@%s@\n' "$pattern" "$escaped" | sed -Ei -f - "$file"
+}
+
+# Save the password before applying it so a retry uses the same value.
+ensure_password() {
+  local key=$1 legacy=$2 fallback=${3:-} value
+  if [ "$(grep -c "^$key:" "$PASSWORDS")" != 1 ]; then
+    echo "ERROR: Expected one $key in $PASSWORDS" >&2
+    exit 1
+  fi
+  value=$(sed -n "s/^$key://p" "$PASSWORDS")
+  if [[ -z "$value" || "$value" == "$legacy" ]]; then
+    value=$fallback
+    if [[ -z "$value" || "$value" == "$legacy" ]]; then
+      value=$(openssl rand -hex 24)
+      [[ "$value" =~ ^[0-9a-f]{48}$ ]] || exit 1
+    fi
+    set_password_line "$PASSWORDS" "^$key:" "$key:$value"
+  fi
+  printf -v "$key" '%s' "$value"
+}
+
+# Provision all locally managed passwords before the database checks. An
+# existing LDAP database skips rudder-init, and an existing SQL role skips CREATE.
+chmod 600 "$PASSWORDS" "$WEB_PROPERTIES"
+if [[ "$CURRENT_ROOTPW" == *$'\n'* ]] ||
+   { [[ "$CURRENT_ROOTPW" == "{"* ]] && grep -Eq '^RUDDER_OPENLDAP_BIND_PASSWORD:(secret)?$' "$PASSWORDS"; }; then
+  echo "ERROR: Cannot recover the LDAP password from slapd.conf. Restore it in $PASSWORDS." >&2
+  exit 1
+fi
+ensure_password RUDDER_OPENLDAP_BIND_PASSWORD secret "$CURRENT_ROOTPW"
+ensure_password RUDDER_WEBDAV_PASSWORD rudder
+if [ "$LOCAL_DB" = true ]; then
+  ensure_password RUDDER_PSQL_PASSWORD Normation
+fi
+
+# Apache uses a separate, public bootstrap account for initial inventories.
+# Only the file for accepted nodes' reports and inventory updates is managed here.
+WEBDAV_FILE=/opt/rudder/etc/htpasswd-webdav
+WEBDAV_USER=$(sed -n 's/^rudder\.webdav\.user[[:blank:]]*=//p' "$WEB_PROPERTIES")
+HTPASSWD=$(command -v htpasswd || command -v htpasswd2)
+if [ ! -f "$WEBDAV_FILE" ]; then
+  install -m 640 -g "$APACHE_GROUP" /dev/null "$WEBDAV_FILE"
+fi
+if ! printf '%s\n' "$RUDDER_WEBDAV_PASSWORD" | "$HTPASSWD" -iv "$WEBDAV_FILE" "${WEBDAV_USER:-rudder}" >/dev/null 2>&1; then
+  printf '%s\n' "$RUDDER_WEBDAV_PASSWORD" | "$HTPASSWD" -iB "$WEBDAV_FILE" "${WEBDAV_USER:-rudder}" >> "$LOG_FILE" 2>&1
+fi
+chown "root:$APACHE_GROUP" "$WEBDAV_FILE"
+chmod 640 "$WEBDAV_FILE"
+set_password_line "$WEB_PROPERTIES" '^rudder\.webdav\.password[[:blank:]]*=' "rudder.webdav.password=$RUDDER_WEBDAV_PASSWORD"
+
+# Make the first bind independent of the first agent run.
+set_password_line "$WEB_PROPERTIES" '^ldap\.authpw[[:blank:]]*=' "ldap.authpw=$RUDDER_OPENLDAP_BIND_PASSWORD"
+if [[ "$CURRENT_ROOTPW" != "{"* && "$CURRENT_ROOTPW" != "$RUDDER_OPENLDAP_BIND_PASSWORD" ]]; then
+  set_password_line "$LDAP_CONF" '^(rootpw[[:blank:]]+|# RUDDER_OPENLDAP_BIND_PASSWORD)' "rootpw         $RUDDER_OPENLDAP_BIND_PASSWORD"
 fi
 
 echo "$(date) - Starting rudder-reports post installation step" >> ${LOG_FILE}
@@ -154,14 +224,12 @@ then
   POPULATE="false"
 
   USERNAME="rudder"
-  PASSWORD="$(dd if=/dev/urandom count=128 bs=1 2>&1 | sha256sum | cut -b-30)"
+  PASSWORD=$RUDDER_PSQL_PASSWORD
 
-  # Rudder user
+  # Create the role without a login password until we apply the stored one.
   CHK_PG_USER=$(su postgres -s /bin/sh -c "psql -t -c \"select count(1) from pg_user where usename = '${USERNAME}'\"")
-  if [ ${CHK_PG_USER} -eq 0 ]
-  then
-    su postgres -s /bin/sh -c "psql -q -c \"CREATE USER ${USERNAME} WITH PASSWORD '${PASSWORD}'\"" >> ${LOG_FILE}
-    sed -i -f <(printf '/^RUDDER_PSQL_PASSWORD/s/.*/RUDDER_PSQL_PASSWORD:%s/' "${PASSWORD}") /opt/rudder/etc/rudder-passwords.conf
+  if [ "$CHK_PG_USER" -eq 0 ]; then
+    su postgres -s /bin/sh -c "psql -q -c 'CREATE USER rudder'" >> "$LOG_FILE"
   fi
 
   # Rudder database
@@ -175,6 +243,8 @@ then
   # ensure rights for rudder user on database rudder, to ensure it can create or update tables
   # necessary in some cases for postgresql 15
   su postgres -s /bin/sh -c "psql -q -c \"GRANT ALL ON DATABASE ${DBNAME} to ${USERNAME}\""  >> ${LOG_FILE}
+
+  set_password_line "$WEB_PROPERTIES" '^rudder\.jdbc\.password[[:blank:]]*=' "rudder.jdbc.password=$PASSWORD"
 else
   ##############################
   # we are on a remote database
@@ -184,6 +254,7 @@ else
   # it exists only during first install, not during upgrade
   if [ -f "${EXTERNAL_DB_CONF}" ]; then
     . "${EXTERNAL_DB_CONF}"
+    export -n DB_PASSWORD
 
     # variable from ${EXTERNAL_DB_CONF}
     if [ "${DB_NAME}" = "" ]; then
@@ -191,39 +262,57 @@ else
       exit 1
     fi
     USERNAME="${DB_USER}"
-    PASSWORD=$(echo "${DB_PASSWORD}" | sed 's/\([\\\/]\)/\\\1/g')
+    PASSWORD=$DB_PASSWORD
     DBNAME="${DB_NAME}"
     HOST="${DB_HOST}"
     if [ "${DB_IS_POPULATED}" != "true" ]; then
       POPULATE="true"
     fi
-    # rudder-passwords default is not adapted to external db
-    sed -i -f <(printf '/^RUDDER_PSQL_PASSWORD/s/.*/RUDDER_PSQL_PASSWORD:%s/' "${PASSWORD}") /opt/rudder/etc/rudder-passwords.conf
+    set_password_line "$PASSWORDS" '^RUDDER_PSQL_PASSWORD:' "RUDDER_PSQL_PASSWORD:$PASSWORD"
     # the user has already provided credentials, do not force her to do it again
     sed -i "\|^rudder.jdbc.url|s|.*|rudder.jdbc.url=jdbc:postgresql://${HOST}:5432/${DBNAME}|" /opt/rudder/etc/rudder-web.properties
     sed -i "\|^rudder.jdbc.username|s|.*|rudder.jdbc.username=${USERNAME}|" /opt/rudder/etc/rudder-web.properties
-    sed -i -f <(printf '\\|^rudder.jdbc.password|s|.*|rudder.jdbc.password=%s|' "${PASSWORD}") /opt/rudder/etc/rudder-web.properties
-    # if the database is external tell it to the webapp which will tell to the agent not to mess with the local postgresql
-    if [ "${HOST}" != "localhost" ]
-    then
-      sed -i "\|^rudder.postgresql.local|s|.*|rudder.postgresql.local=false|" /opt/rudder/etc/rudder-web.properties
-    fi
-
-
+    set_password_line "$WEB_PROPERTIES" '^rudder\.jdbc\.password[[:blank:]]*=' "rudder.jdbc.password=$PASSWORD"
+    # Keep external management on subsequent runs, including localhost proxies.
+    sed -i 's/^rudder\.postgresql\.local[[:blank:]]*=.*/rudder.postgresql.local=false/' "$WEB_PROPERTIES"
   else
-    echo "$(date) - File ${EXTERNAL_DB_CONF} does exist, database connectivity is already configured"
+    # Keep the externally managed credential if the password file was reset.
+    if grep -Eq '^RUDDER_PSQL_PASSWORD:(Normation)?$' "$PASSWORDS"; then
+      PASSWORD=$(sed -n 's/^rudder\.jdbc\.password[[:blank:]]*=//p' "$WEB_PROPERTIES")
+      [ -n "$PASSWORD" ] || { echo "ERROR: Missing external database password" >&2; exit 1; }
+      set_password_line "$PASSWORDS" '^RUDDER_PSQL_PASSWORD:' "RUDDER_PSQL_PASSWORD:$PASSWORD"
+    fi
     POPULATE="false"
   fi
 
 fi
 
-# Populating if necessary the database
-if [ "${POPULATE}" = "true" ]; then
-  echo "$(date) - Populate the database at ${HOST}" >> ${LOG_FILE}
-  echo "${HOST}:5432:${DBNAME}:${USERNAME}:${PASSWORD}" > /root/.pgpass
+# Keep other .pgpass entries on upgrade. libpq escapes colons and backslashes.
+if [ "$LOCAL_DB" = true ] || [ "$POPULATE" = true ]; then
+  (umask 077; touch /root/.pgpass)
   chmod 600 /root/.pgpass
+  PGPASS_PASSWORD=$(printf '%s' "$PASSWORD" | sed 's/[\\:]/\\&/g')
+  PGPASS_LINE="$HOST:5432:$DBNAME:$USERNAME:$PGPASS_PASSWORD"
+  if [ "$LOCAL_DB" = true ] && grep -q '^localhost:5432:rudder:rudder:' /root/.pgpass; then
+    set_password_line /root/.pgpass '^localhost:5432:rudder:rudder:' "$PGPASS_LINE"
+  else
+    printf '%s\n' "$PGPASS_LINE" >> /root/.pgpass
+  fi
+fi
+
+# Use the private password file for both the login check and schema import.
+# A password in the environment can also be displayed by ps.
+if [ "$LOCAL_DB" = true ]; then
+  if [ "$CHK_PG_USER" -eq 0 ] || ! PGPASSFILE=/root/.pgpass psql -Xqw -U "$USERNAME" -h "$HOST" -d "$DBNAME" -c 'SELECT 1' >/dev/null 2>&1; then
+    /opt/rudder/share/package-scripts/rudder-set-postgresql-password >> "$LOG_FILE"
+  fi
+fi
+
+# Populating if necessary the database
+if [ "$POPULATE" = true ]; then
+  echo "$(date) - Populate the database at ${HOST}" >> ${LOG_FILE}
   sed -i "s/^ALTER database rudder /ALTER database ${DBNAME} /" /opt/rudder/etc/postgresql/reportsSchema.sql
-  psql -q -U "${USERNAME}" -h "${HOST}" -d "${DBNAME}" -f /opt/rudder/etc/postgresql/reportsSchema.sql >> ${LOG_FILE}
+  PGPASSFILE=/root/.pgpass psql -Xqw -U "${USERNAME}" -h "${HOST}" -d "${DBNAME}" -f /opt/rudder/etc/postgresql/reportsSchema.sql >> ${LOG_FILE}
 fi
 
 # save external db file somewhere else so that the user doesn't try to update it
@@ -239,18 +328,6 @@ mkdir -p /var/log/rudder/install
 
 echo "$(date) - Starting rudder-webapp post installation step" >> ${LOG_FILE}
 
-echo "Creating rudder users" >> ${LOG_FILE}
-if ! getent group rudder-slapd >/dev/null; then
-  groupadd --system rudder-slapd >> ${LOG_FILE}
-fi
-
-if ! getent passwd rudder-slapd >/dev/null; then
-  useradd --system --gid rudder-slapd --shell /bin/false --home-dir /var/rudder/ldap --comment "Rudder LDAP server,,," rudder-slapd >> ${LOG_FILE}
-fi
-
-chown root:rudder-slapd "${LDAP_CONF}"
-chmod 640 "${LDAP_CONF}"
-
 mkdir -p "${LDAP_LOG}"
 chmod 750 "${LDAP_LOG}"
 touch "${LDAP_LOG}/slapd.log"
@@ -265,7 +342,6 @@ systemctl stop ${APACHE} >> ${LOG_FILE}
 [ -f /var/rudder/configuration-repository/.gitignore ] || echo "ncf/ncf_hash_file" > /var/rudder/configuration-repository/.gitignore
 
 echo "Managing services" >> ${LOG_FILE}
-systemctl daemon-reload
 
 systemctl enable rudder-jetty >> ${LOG_FILE} 2>&1
 systemctl enable rudder-slapd >> ${LOG_FILE} 2>&1

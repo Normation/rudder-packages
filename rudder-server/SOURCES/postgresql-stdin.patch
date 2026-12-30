@@ -1,0 +1,10 @@
+--- a/rudder-service-postgresql/1.0/password-check.st
++++ b/rudder-service-postgresql/1.0/password-check.st
+@@ -48,6 +48,5 @@
+   commands:
+     psql_cant_connect|rudder_postgres_pgpass_repaired::
+-      "/usr/bin/psql --no-password -q -c \"ALTER USER rudder WITH PASSWORD '${db_pass}'\""
+-        contain => setuid_sh("${rudder_postgresql.db_admin_name}"),
++      "/opt/rudder/share/package-scripts/rudder-set-postgresql-password"
+         classes => classes_generic("rudder_psql_sql_password");
+ 

@@ -12,6 +12,8 @@ LimitNOFILE=2048
 ProtectSystem=strict
 ReadWritePaths=/var/rudder/ldap/ /var/log/rudder/ldap/
 PrivateTmp=True
+# A failed postinst can still be followed by RPM posttrans or a manual start.
+ExecStartPre=/usr/bin/awk 'tolower($$1) == "rootpw" { n++; gsub(/["\\047]/, "", $$2); ok = ($$2 != "" && $$2 != "secret") } END { exit !(n == 1 && ok) }' /opt/rudder/etc/openldap/slapd.conf
 ExecStart=/opt/rudder/libexec/slapd -n rudder-slapd -u rudder-slapd -f /opt/rudder/etc/openldap/slapd.conf -h "ldap://127.0.0.1:389/"
 
 [Install]

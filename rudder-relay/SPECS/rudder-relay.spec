@@ -51,6 +51,7 @@ Epoch: 0
 License: GPLv3
 URL: https://www.rudder.io
 Source: rudder-sources.tar.bz2
+Patch0: webdav-credentials.patch
 
 Group: Applications/System
 
@@ -62,7 +63,7 @@ AutoReq: 0
 AutoProv: 0
 
 ## General
-BuildRequires: pkgconfig, postgresql-devel
+BuildRequires: pkgconfig, postgresql-devel, patch
 Requires: %(../format-dependencies rpm %{old_epoch}:%{real_version} rudder-agent), %{apache}, %{apache_tools}, binutils, xz, rsync, sudo
 
 # amazon linux doesn't provide postgresql, it provides postgresql15
@@ -118,6 +119,8 @@ run a Rudder relay server on a machine.
 #=================================================
 %prep
 %setup -c
+cd rudder-sources-*/rudder/relay/sources/
+%patch -P 0 -p1
 
 #=================================================
 # Building

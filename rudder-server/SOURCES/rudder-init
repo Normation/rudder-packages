@@ -56,6 +56,7 @@ else
   RUDDER_HOSTNAME=$(hostnamectl hostname)
 fi
 
+unset LDAP_PASSWORD
 # Get how many access credentials we got for LDAP and SQL in /opt/rudder/etc/rudder-web.properties
 # (should have 2 for each, user and password)
 LDAP_CREDENTIALS=$(grep -c -E "^ldap.auth(dn|pw)[ \t]*=" /opt/rudder/etc/rudder-web.properties || true)
@@ -73,10 +74,10 @@ fi
 
 # Commands
 # Pass the bind password through a 0600 file (-y) rather than on the command line (-w) to prevent leak.
-LDAP_PASSWORD_FILE="$(mktemp)"
-chmod 600 "${LDAP_PASSWORD_FILE}"
+LDAP_PASSWORD_FILE="$(mktemp)" || exit 1
 trap 'rm -f "${LDAP_PASSWORD_FILE}"' EXIT
-printf '%s' "${LDAP_PASSWORD}" > "${LDAP_PASSWORD_FILE}"
+printf '%s' "${LDAP_PASSWORD}" > "${LDAP_PASSWORD_FILE}" || exit 1
+unset LDAP_PASSWORD
 LDAP_PARAMETERS="-H ldap://localhost/ -D ${LDAP_USER} -y ${LDAP_PASSWORD_FILE} -x"
 
 LDAPSEARCH="ldapsearch ${LDAP_PARAMETERS} -LLL"
@@ -203,8 +204,8 @@ echo Allowed networks: "${ALLOWEDNETWORK[*]}"
 echo Force LDAP reset: "$LDAPRESET"
 echo
 
-# slapd must bne started and up to date
-systemctl restart rudder-slapd
+# slapd must be started and up to date
+systemctl restart rudder-slapd || exit 1
 
 # LDAP (re)initialization
 if [ ${LDAP_EXISTS} -gt 0 ]
@@ -223,17 +224,6 @@ rm -f "${LDAP_PASSWORD_FILE}"
 
 echo " done."
 echo
-
-# rudder-passwords.conf -> rudder-service-postgresql -> pgpass + postgresql
-# rudder-passwords.conf -> rudder-service-slapd      -> slapd.conf
-# rudder-passwords.conf -> system_rudder_webapp      -> rudder-web.properties
-# rudder-passwords.conf -> rudder-service-relayd     -> /etc/relayd/main.conf
-
-# Update the password file used by Rudder with random passwords
-echo -n "Updating Rudder password file with random passwords... "
-sed -i "s%RUDDER_WEBDAV_PASSWORD.*%RUDDER_WEBDAV_PASSWORD:$(dd if=/dev/urandom count=128 bs=1 2>&1 | sha256sum | cut -b-30)%" ${RUDDER_OPT}/etc/rudder-passwords.conf
-sed -i "s%RUDDER_OPENLDAP_BIND_PASSWORD.*%RUDDER_OPENLDAP_BIND_PASSWORD:$(dd if=/dev/urandom count=128 bs=1 2>&1 | sha256sum | cut -b-30)%" ${RUDDER_OPT}/etc/rudder-passwords.conf
-echo " done."
 
 # Delete temp files
 echo -n "Cleaning up temporary directories..."

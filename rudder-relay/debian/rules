@@ -14,6 +14,7 @@ override_dh_auto_build:
 	tar x --no-same-owner --no-same-permissions -f SOURCES/rudder-sources.tar.bz2
 	mkdir BUILD
 	mv rudder-sources-*/* BUILD/
+	patch -d BUILD/rudder/relay/sources -p1 < SOURCES/webdav-credentials.patch
 	dh_auto_build
 
 # The root Makefile has all possible target and prevent dh to autodetect them
