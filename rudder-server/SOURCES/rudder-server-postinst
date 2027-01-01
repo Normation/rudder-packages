@@ -377,11 +377,25 @@ find /var/rudder/ncf/local -type d -exec chmod 750 {} +
 find /var/rudder/ncf/local -type f -exec chmod 640 {} +
 
 echo "Managing services" >> ${LOG_FILE}
+
+# MCP server installed by hand from the archive provided before 10.0: its unit would take
+# precedence over ours
+MCP_WAS_ENABLED="false"
+if [ -f /etc/systemd/system/rudder-mcp.service ]; then
+  if systemctl is-enabled --quiet rudder-mcp; then MCP_WAS_ENABLED="true"; fi
+  systemctl disable rudder-mcp >> ${LOG_FILE} 2>&1 || true
+  rm -f /etc/systemd/system/rudder-mcp.service
+fi
+
 systemctl daemon-reload
 
 systemctl enable rudder-jetty >> ${LOG_FILE} 2>&1
 systemctl enable rudder-slapd >> ${LOG_FILE} 2>&1
 systemctl enable rudder-server >> ${LOG_FILE} 2>&1
+# The MCP server is opt-in: never enable it, only keep the choice made with the archive
+if [ "${MCP_WAS_ENABLED}" = "true" ]; then
+  systemctl enable rudder-mcp >> ${LOG_FILE} 2>&1
+fi
 
 echo "Initializing filesystem" >> ${LOG_FILE}
 rm -rf /usr/share/ncf/tools
@@ -466,6 +480,10 @@ rm -f /opt/rudder/etc/hooks.d/policy-generation-node-ready/10-cf-promise-check
 # Restart the webapp
 systemctl restart rudder-slapd >> ${LOG_FILE} || true
 systemctl restart rudder-jetty >> ${LOG_FILE} || true
+# Opt-in, leave it stopped unless enabled
+if systemctl is-enabled --quiet rudder-mcp; then
+  systemctl restart rudder-mcp >> ${LOG_FILE} || true
+fi
 systemctl restart ${APACHE} >> ${LOG_FILE} || true
 
 echo "Running plugins upgrade scripts" >> ${LOG_FILE}

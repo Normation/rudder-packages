@@ -3,3 +3,5 @@
 /opt/rudder/etc/logback.xml
 /opt/rudder/etc/rudder-passwords.conf
 /opt/rudder/etc/openldap/slapd.conf
+/opt/rudder/etc/rudder-mcp/main.conf
+/opt/rudder/etc/rudder-mcp/logging.conf
